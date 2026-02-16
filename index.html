@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PROJECT CHASE</title>
+<style>
+body { margin: 0; background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; }
+canvas { background: #222; border: 6px solid white; box-shadow: 0 0 30px black; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = 900;
+canvas.height = 500;
+
+let gameState = "start";
+let startTime = 0;
+let survivalTime = 0;
+
+const winTime = 30;
+const difficulties = {
+  "Easy": { enemySpeed: 2, chaseDistance: 500, lives: 3 },
+  "Medium": { enemySpeed: 2.5, chaseDistance: 700, lives: 1 },
+  "Hard": { enemySpeed: 3.5, chaseDistance: 900, lives: 0 }
+};
+let difficulty = "Medium";
+
+let player = { x: 100, y: 200, size: 30, speed: 4 };
+let enemy = { x: 700, y: 200, size: 30, speed: difficulties[difficulty].enemySpeed, state: "patrol", chaseDistance: difficulties[difficulty].chaseDistance, escapeCount: 0, patrolTargetX: Math.random()*canvas.width, patrolTargetY: Math.random()*canvas.height };
+let keys = {};
+let lives = difficulties[difficulty].lives;
+let obstacles = [];
+
+function generateObstacles(max=10) {
+  obstacles = [];
+  let count = Math.floor(Math.random() * max) + 1;
+  for (let i = 0; i < count; i++) {
+    obstacles.push({
+      x: Math.random()*(canvas.width-60),
+      y: Math.random()*(canvas.height-60),
+      width: 20 + Math.random()*60,
+      height: 20 + Math.random()*60
+    });
+  }
+}
+
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+function resetPositions() {
+  player.x = 100; player.y = 200;
+  enemy.x = 700; enemy.y = 200;
+  enemy.state = "patrol";
+  enemy.patrolTargetX = Math.random() * canvas.width;
+  enemy.patrolTargetY = Math.random() * canvas.height;
+}
+
+function startNewGame() {
+  enemy.speed = difficulties[difficulty].enemySpeed;
+  enemy.chaseDistance = difficulties[difficulty].chaseDistance;
+  enemy.escapeCount = 0;
+  lives = difficulties[difficulty].lives;
+  startTime = Date.now();
+  survivalTime = 0;
+  resetPositions();
+  generateObstacles();
+}
+
+document.addEventListener("keydown", function(e) {
+  if (gameState==="start") {
+    if(e.key==="1") difficulty="Easy";
+    if(e.key==="2") difficulty="Medium";
+    if(e.key==="3") difficulty="Hard";
+    if(e.key==="Enter"){ startNewGame(); gameState="playing"; }
+  } else if(e.key==="Enter" && (gameState==="gameover" || gameState==="win")) {
+    gameState="start";
+    difficulties[difficulty].chaseDistance += 100;
+  }
+});
+
+function collideRect(a,b){
+  return a.x < b.x + b.width &&
+         a.x + a.size > b.x &&
+         a.y < b.y + b.height &&
+         a.y + a.size > b.y;
+}
+
+function update() {
+  if(gameState!=="playing") return;
+
+  survivalTime = Math.floor((Date.now()-startTime)/1000);
+  if(survivalTime>=winTime){ gameState="win"; return; }
+
+  if(keys["ArrowUp"]) player.y-=player.speed;
+  if(keys["ArrowDown"]) player.y+=player.speed;
+  if(keys["ArrowLeft"]) player.x-=player.speed;
+  if(keys["ArrowRight"]) player.x+=player.speed;
+
+  player.x = Math.max(0, Math.min(canvas.width-player.size, player.x));
+  player.y = Math.max(0, Math.min(canvas.height-player.size, player.y));
+
+  for(let obs of obstacles){
+    if(collideRect(player, obs)){
+      if(lives>0){ lives--; resetPositions(); startTime=Date.now(); }
+      else { gameState="gameover"; }
+    }
+  }
+
+  let dx = player.x - enemy.x;
+  let dy = player.y - enemy.y;
+  let distance = Math.sqrt(dx*dx + dy*dy);
+
+  if(distance < player.size){
+    if(lives>0){ lives--; resetPositions(); startTime=Date.now(); }
+    else{ gameState="gameover"; }
+  }
+
+  if(distance < enemy.chaseDistance){ enemy.state="chase"; }
+  else{
+    if(enemy.state==="chase"){ enemy.escapeCount++; enemy.speed=difficulties[difficulty].enemySpeed + enemy.escapeCount*0.5; }
+    enemy.state="patrol";
+  }
+
+  if(enemy.state==="chase"){
+    enemy.x += (dx/distance)*enemy.speed;
+    enemy.y += (dy/distance)*enemy.speed;
+  } else {
+    let pdx = enemy.patrolTargetX - enemy.x;
+    let pdy = enemy.patrolTargetY - enemy.y;
+    let pdistance = Math.sqrt(pdx*pdx + pdy*pdy);
+    if(pdistance<5){ enemy.patrolTargetX=Math.random()*canvas.width; enemy.patrolTargetY=Math.random()*canvas.height; }
+    enemy.x += (pdx/pdistance)*enemy.speed;
+    enemy.y += (pdy/pdistance)*enemy.speed;
+  }
+}
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle="white"; ctx.lineWidth=3;
+  ctx.strokeRect(0,0,canvas.width,canvas.height);
+
+  if(gameState==="start"){
+    ctx.fillStyle="white"; ctx.font="40px Arial"; ctx.textAlign="center";
+    ctx.fillText("PROJECT CHASE",canvas.width/2,150);
+    ctx.font="20px Arial";
+    ctx.fillText("Arrow Keys to Move",canvas.width/2,220);
+    ctx.fillText("Avoid Red Enemy & Random Obstacles",canvas.width/2,250);
+    ctx.fillText("Survive 30 Seconds to Win",canvas.width/2,280);
+    ctx.fillText("Press 1-Easy 2-Medium 3-Hard",canvas.width/2,310);
+    ctx.fillText("Press ENTER to Start",canvas.width/2,340);
+    return;
+  }
+
+  if(gameState==="gameover"){
+    ctx.fillStyle="red"; ctx.font="40px Arial"; ctx.textAlign="center";
+    ctx.fillText("GAME OVER",canvas.width/2,220);
+    ctx.font="20px Arial"; ctx.fillText("Press ENTER to Choose Difficulty",canvas.width/2,270);
+    return;
+  }
+
+  if(gameState==="win"){
+    ctx.fillStyle="lime"; ctx.font="40px Arial"; ctx.textAlign="center";
+    ctx.fillText("YOU WIN!",canvas.width/2,220);
+    ctx.font="20px Arial"; ctx.fillText("Press ENTER to Choose Difficulty",canvas.width/2,270);
+    return;
+  }
+
+  ctx.fillStyle="white"; ctx.font="18px Arial"; ctx.textAlign="left";
+  ctx.fillText("Time: "+survivalTime+" / 30",20,30);
+  ctx.fillText("Difficulty: "+difficulty,20,50);
+  ctx.fillText("Lives: "+lives,20,70);
+
+  for(let obs of obstacles){ ctx.fillStyle="gray"; ctx.fillRect(obs.x, obs.y, obs.width, obs.height); }
+
+  ctx.fillStyle="blue"; ctx.fillRect(player.x, player.y, player.size, player.size);
+
+  // Enemy changes color depending on state
+  ctx.fillStyle = enemy.state === "chase" ? "red" : "yellow";
+  ctx.fillRect(enemy.x, enemy.y, enemy.size, enemy.size);
+}
+
+function gameLoop(){ update(); draw(); requestAnimationFrame(gameLoop); }
+gameLoop();
+</script>
+</body>
+</html>
